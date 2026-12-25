@@ -70,7 +70,9 @@ class vistream
 {
    public:
       virtual ~vistream() {}
-      virtual void read(char* s, std::streamsize n) = 0;
+      // Returns the number of bytes actually read (may be < n on a FIFO/pipe
+      // short-read or at EOF). Callers must not assume n bytes were produced.
+      virtual std::streamsize read(char* s, std::streamsize n) = 0;
       virtual int peek() = 0;
       virtual bool fail() const = 0;
 };
@@ -85,8 +87,8 @@ class vifstream : public vistream
       vifstream(std::ifstream *stream)
          : stream(stream) {}
       virtual ~vifstream() { delete stream; }
-      virtual void read(char* s, std::streamsize n)
-         { stream->read(s, n); }
+      virtual std::streamsize read(char* s, std::streamsize n)
+         { stream->read(s, n); return stream->gcount(); }
       virtual int peek()
          { return stream->peek(); }
       virtual bool fail() const { return stream->fail(); }
@@ -103,7 +105,7 @@ class cvifstream : public vistream
 	   cvifstream(std::FILE *stream)
 		   : stream(stream) {}
 	   virtual ~cvifstream();
-	   virtual void read(char* s, std::streamsize n);
+	   virtual std::streamsize read(char* s, std::streamsize n);
 	   virtual int peek();
 	   virtual bool fail() const;
 };
@@ -124,7 +126,7 @@ class izstream : public vistream
    public:
       izstream(vistream *input);
       virtual ~izstream();
-      virtual void read(char* s, std::streamsize n);
+      virtual std::streamsize read(char* s, std::streamsize n);
       virtual int peek();
       virtual bool eof() const { return m_eof; }
       virtual bool fail() const { return m_fail; }

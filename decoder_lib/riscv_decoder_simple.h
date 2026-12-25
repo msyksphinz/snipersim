@@ -99,6 +99,14 @@ class RISCVDecodedInstSimple : public DecodedInst
     
     void set_decode(riscv::decode d) { dec = d; }
     riscv::decode* get_decode() { return &dec; }
+
+    // Effective memory-address operands, filled at decode time (see decode()).
+    // mem_base = base register id for a memory access, or -1 if not a memory op.
+    // mem_off  = effective (sign-/zero-extended) offset. Kept separate from the
+    // `dec` struct so that operand reporting (num_operands/get_op_reg/...) is
+    // not disturbed.
+    int     mem_base = -1;
+    int64_t mem_off  = 0;
     
     // DecodedInst基底クラスの仮想関数
     virtual unsigned int inst_num_id() const override;

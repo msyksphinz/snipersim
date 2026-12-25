@@ -94,43 +94,20 @@ class RiscvMemory final : public Memory
                            dl::DecodedInst* inst) override
    {
       auto riscv_inst = static_cast<dl::RISCVDecodedInstSimple*>(inst);
-      auto& dec = *riscv_inst->get_decode();
 
-      // Note: rv_inst_format is defined in riscv_decoder_generated.h or similar
-      // These format checks need to be adapted to the actual decoder structure
-      // For now, we'll check opcode types directly
-
-      // Load/store instructions
-      if (dec.op == riscv::rv_op_lb || dec.op == riscv::rv_op_lh || dec.op == riscv::rv_op_lw || 
-          dec.op == riscv::rv_op_lbu || dec.op == riscv::rv_op_lhu || dec.op == riscv::rv_op_lwu ||
-          dec.op == riscv::rv_op_ld || dec.op == riscv::rv_op_sb || dec.op == riscv::rv_op_sh ||
-          dec.op == riscv::rv_op_sw || dec.op == riscv::rv_op_sd)
+      // The decoder filled mem_base (>=0 for any memory-access form: I/S-type,
+      // FP load/store, AMO/LR/SC, compressed RVC) and mem_off at decode time.
+      const int base = riscv_inst->mem_base;
+      if (base >= 0)
       {
-         m_buffers[0].read(regs[dec.rs1]);
-         T::handleMemory(threadid, dec.imm + m_buffers[0].le64());
-         return 1;
-      }
-
-      // Atomic instructions
-      if (dec.op == riscv::rv_op_amoswap_w || dec.op == riscv::rv_op_amoswap_d ||
-          dec.op == riscv::rv_op_amoadd_w || dec.op == riscv::rv_op_amoadd_d)
-      {
-         // Check if register is mapped
-         if (!regs[dec.rs1])
-         {
-            // Register not mapped - cannot compute address
+         if (!regs[base])  // register not mapped - cannot compute address
             return 0;
-         }
-         
-         m_buffers[0].read(regs[dec.rs1]);
-         T::handleMemory(threadid, m_buffers[0].le64());
+         m_buffers[0].read(regs[base]);
+         T::handleMemory(threadid, (uint64_t)(riscv_inst->mem_off + (int64_t)m_buffers[0].le64()));
          return 1;
       }
 
-      // Vector instructions - placeholder for vector handling
-      // Vector instruction handling would go here
-      // Note: This requires checking if vector extension is enabled
-
+      // Vector instructions remain unhandled (placeholder).
       return 0;
    }
 

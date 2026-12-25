@@ -36,8 +36,9 @@ izstream::~izstream()
 {
 }
 
-void izstream::read(char* s, std::streamsize n)
+std::streamsize izstream::read(char* s, std::streamsize n)
 {
+   return 0;
 }
 
 int izstream::peek()
@@ -114,17 +115,19 @@ izstream::~izstream()
    delete input;
 }
 
-void izstream::read(char* s, std::streamsize n)
+std::streamsize izstream::read(char* s, std::streamsize n)
 {
+   std::streamsize produced = 0;
    if (peek_valid)
    {
       s[0] = peek_value;
       peek_valid = false;
       ++s;
       --n;
+      ++produced;
    }
    if (n == 0)
-      return;
+      return produced;
 
    zstream.next_out = (Bytef*)s;
    zstream.avail_out = n;
@@ -133,9 +136,20 @@ void izstream::read(char* s, std::streamsize n)
    {
       if (zstream.avail_in == 0) // If input data was left over from the previous call, use that up first
       {
-         input->read(buffer, chunksize);
+         // On a FIFO/pipe the underlying read may return fewer than chunksize
+         // bytes (short read at writer-flush boundaries or EOF). Feed inflate
+         // only the bytes actually read -- never assume the full chunksize,
+         // otherwise inflate consumes stale buffer contents and fails.
+         std::streamsize got = input->read(buffer, chunksize);
+         if (got <= 0)
+         {
+            // No more compressed input available; cannot satisfy the request.
+            m_eof = true;
+            m_fail = true;
+            break;
+         }
          zstream.next_in = (Bytef*)buffer;
-         zstream.avail_in = chunksize;
+         zstream.avail_in = got;
       }
       int ret = inflate(&zstream, Z_NO_FLUSH);
       if (ret == Z_STREAM_END) {
@@ -143,11 +157,14 @@ void izstream::read(char* s, std::streamsize n)
          if (zstream.avail_out)
          {
             m_fail = true;
-            return;
+            break;
          }
       } else
          assert(ret == Z_OK);
    } while(zstream.avail_out != 0);
+
+   produced += (n - zstream.avail_out);
+   return produced;
 }
 
 int izstream::peek()
@@ -188,9 +205,10 @@ cvifstream::~cvifstream()
 	std::fclose(this->stream);
 }
 
-void cvifstream::read(char* s, std::streamsize n)
+std::streamsize cvifstream::read(char* s, std::streamsize n)
 {
-	size_t nr_to_read = n;
+	std::streamsize nr_to_read = n;
+	std::streamsize produced = 0;
 	char* start_buffer = s;
 	if(this->buffer_in_use)
     {
@@ -198,12 +216,16 @@ void cvifstream::read(char* s, std::streamsize n)
 		nr_to_read--;
 		start_buffer++;
 		this->buffer_in_use = false;
+		produced++;
 	}
 	if(nr_to_read > 0)
     {
-		ssize_t num_read = std::fread(start_buffer, sizeof(char), nr_to_read, this->stream);
-		assert(num_read == n || std::ferror(this->stream) == 0);
+		size_t num_read = std::fread(start_buffer, sizeof(char), nr_to_read, this->stream);
+		// A short read is legitimate on a FIFO/pipe; report only what was read.
+		assert(std::ferror(this->stream) == 0);
+		produced += (std::streamsize)num_read;
 	}
+	return produced;
 }
 
 int cvifstream::peek()

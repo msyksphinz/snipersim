@@ -253,6 +253,80 @@ def classify_instruction(name):
     else:
         return 'alu'
 
+# Emitted verbatim: memory-address operand extraction used by RISCVDecoderSimple.
+MEM_BASE_OFFSET_HELPERS = '''/* Compute the base register and effective offset for a memory-access
+   instruction. Handles I-type loads, S-type stores, FP load/store,
+   AMO/LR/SC, and all compressed (RVC) memory forms. `op` must already be
+   decoded (via decode_inst_op). Returns true for memory ops and sets
+   base (decoder register id) and off (signed for I/S, zero-extended for RVC). */
+inline bool mem_base_offset(int op, uint32_t inst, int &base, int64_t &off) {
+    switch (op) {
+    /* I-type integer / FP loads: off = imm[31:20] (signed) */
+    case rv_op_lb: case rv_op_lh: case rv_op_lw: case rv_op_ld:
+    case rv_op_lbu: case rv_op_lhu: case rv_op_lwu:
+    case rv_op_flw: case rv_op_fld:
+        base = (inst >> 15) & 0x1f;
+        off  = (int32_t)inst >> 20;
+        return true;
+    /* S-type integer / FP stores: off = {[31:25],[11:7]} (signed) */
+    case rv_op_sb: case rv_op_sh: case rv_op_sw: case rv_op_sd:
+    case rv_op_fsw: case rv_op_fsd:
+        base = (inst >> 15) & 0x1f;
+        off  = (((int32_t)inst >> 25) << 5) | ((inst >> 7) & 0x1f);
+        return true;
+    /* AMO / LR / SC: address = rs1, no offset */
+    case rv_op_lr_w: case rv_op_lr_d: case rv_op_sc_w: case rv_op_sc_d:
+    case rv_op_amoswap_w: case rv_op_amoswap_d:
+    case rv_op_amoadd_w:  case rv_op_amoadd_d:
+    case rv_op_amoand_w:  case rv_op_amoand_d:
+    case rv_op_amoor_w:   case rv_op_amoor_d:
+    case rv_op_amoxor_w:  case rv_op_amoxor_d:
+    case rv_op_amomin_w:  case rv_op_amomin_d:
+    case rv_op_amomax_w:  case rv_op_amomax_d:
+    case rv_op_amominu_w: case rv_op_amominu_d:
+    case rv_op_amomaxu_w: case rv_op_amomaxu_d:
+        base = (inst >> 15) & 0x1f;
+        off  = 0;
+        return true;
+    /* Compressed CL/CS: base = rs1' = inst[9:7]+8, zero-extended offset */
+    case rv_op_c_lw: case rv_op_c_sw:                       /* word, x4 */
+        base = ((inst >> 7) & 0x7) + 8;
+        off  = (((inst >> 5) & 1) << 6) | (((inst >> 10) & 7) << 3) | (((inst >> 6) & 1) << 2);
+        return true;
+    case rv_op_c_ld: case rv_op_c_sd:
+    case rv_op_c_fld: case rv_op_c_fsd:                     /* dword, x8 */
+        base = ((inst >> 7) & 0x7) + 8;
+        off  = (((inst >> 5) & 3) << 6) | (((inst >> 10) & 7) << 3);
+        return true;
+    /* Compressed SP-relative: base = x2 (sp) */
+    case rv_op_c_lwsp:                                      /* word */
+        base = 2;
+        off  = (((inst >> 2) & 3) << 6) | (((inst >> 12) & 1) << 5) | (((inst >> 4) & 7) << 2);
+        return true;
+    case rv_op_c_ldsp: case rv_op_c_fldsp:                  /* dword */
+        base = 2;
+        off  = (((inst >> 2) & 7) << 6) | (((inst >> 12) & 1) << 5) | (((inst >> 5) & 3) << 3);
+        return true;
+    case rv_op_c_swsp:                                      /* word */
+        base = 2;
+        off  = (((inst >> 7) & 3) << 6) | (((inst >> 9) & 0xf) << 2);
+        return true;
+    case rv_op_c_sdsp: case rv_op_c_fsdsp:                  /* dword */
+        base = 2;
+        off  = (((inst >> 7) & 7) << 6) | (((inst >> 10) & 7) << 3);
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* True if op is a memory-access instruction (any form handled by
+   mem_base_offset). */
+inline bool is_mem_op(int op) {
+    int b; int64_t o;
+    return mem_base_offset(op, 0u, b, o);
+}'''
+
 def generate_header_enhanced():
     """Generate enhanced header with operand information"""
     print("/* Generated from riscv-opcodes with enhanced operand analysis */")
@@ -489,6 +563,9 @@ def generate_header_enhanced():
     print("}")
     print()
     
+    print(MEM_BASE_OFFSET_HELPERS)
+    print()
+
     print("} // namespace riscv")
     print()
     print("#endif // RISCV_DECODER_GENERATED_H")

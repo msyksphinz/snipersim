@@ -56,8 +56,22 @@ void RISCVDecoderSimple::decode(DecodedInst * inst)
   // Decode instruction opcode using the generated decode_inst_op function
   int op = riscv::decode_inst_op(inst_bits);
   dec.op = op;
-  
+
   ((RISCVDecodedInstSimple *)inst)->set_decode(dec);
+
+  // Compute effective base register + offset for memory-access instructions
+  // NOW (decode time, where the raw bits are valid) and store them in
+  // dedicated fields (NOT in `dec`, to avoid disturbing operand reporting).
+  // Covers I/S-type, FP load/store, AMO/LR/SC and all compressed (RVC) forms,
+  // which decode_inst_rv64's naive extraction gets wrong or misses entirely.
+  {
+    int mbase; int64_t moff;
+    if (riscv::mem_base_offset(op, inst_bits, mbase, moff)) {
+      ((RISCVDecodedInstSimple *)inst)->mem_base = mbase;
+      ((RISCVDecodedInstSimple *)inst)->mem_off  = moff;
+    }
+  }
+
   inst->set_already_decoded(true);
 }
 
